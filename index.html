@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Family Mutual Fund Dashboard</title><style>
 *{box-sizing:border-box}body{margin:0;background:#f3f6fc;color:#18243c;font:15px Segoe UI,Arial,sans-serif}.wrap{max-width:1200px;margin:auto;padding:26px 16px}header,.flex{display:flex;justify-content:space-between;gap:14px;align-items:center;flex-wrap:wrap}h1{font-size:27px;margin:0}h2{font-size:19px;margin:0 0 15px}p,.hint{color:#63728a}.panel,.card{background:white;border:1px solid #e2e9f4;border-radius:15px;padding:20px;margin:16px 0;box-shadow:0 3px 14px #243b5710}.cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}.card{margin:0}.label{font-size:13px;color:#68768d}.value{font-size:24px;font-weight:700;margin-top:9px;overflow-wrap:anywhere}button{border:0;background:#2358d5;color:white;border-radius:9px;padding:10px 14px;font-weight:600;cursor:pointer}button.secondary{background:#eef3fc;color:#2454b2}button.danger{background:#fff0f0;color:#ad2636}button:disabled{opacity:.4;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #90b4fa}input,select{font:inherit;border:1px solid #cbd5e4;border-radius:8px;padding:10px;width:100%;background:white;color:#18243c}label{display:block;font-weight:600;font-size:13px;margin-bottom:5px}.toolbar{display:flex;gap:8px;flex-wrap:wrap}.form{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:10px;align-items:end}.search{position:relative}.results{position:absolute;top:100%;left:0;right:0;max-height:230px;overflow:auto;z-index:5;background:white;box-shadow:0 6px 20px #15284230}.results button{display:block;width:100%;text-align:left;background:white;color:#18243c;border-radius:0;border-bottom:1px solid #e8edf5;font-weight:400}.results button:hover{background:#edf3ff}.hidden{display:none}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;min-width:920px}td,th{padding:12px 9px;text-align:left;border-bottom:1px solid #e8edf5}th{font-size:12px;color:#63728a}td{font-size:14px}.actions{display:flex;gap:6px}.good{color:#087c52}.bad{color:#c13743}.status{margin:12px 0;color:#405b86;min-height:22px}.muted{font-size:12px;color:#75839b}.dialog{border:1px solid #dbe4f2;border-radius:14px;padding:22px;max-width:460px;width:calc(100% - 24px);box-shadow:0 20px 60px #172a4940}.dialog::backdrop{background:#15233d88}.dialog form{display:grid;gap:12px}.dialogmenu{display:flex;justify-content:flex-end;gap:8px}@media(max-width:900px){.cards{grid-template-columns:repeat(2,1fr)}.form{grid-template-columns:1fr 1fr}.search{grid-column:1/-1}}@media(max-width:550px){.cards,.form{grid-template-columns:1fr}}
 </style></head><body><main class="wrap"><header><div><h1>Family Mutual Fund Dashboard</h1><p>Individual portfolios and combined family valuation</p></div><div class="toolbar"><button id="refresh">Refresh NAV</button><button id="excelBtn" class="secondary">Import Excel / SIPs</button><button id="export" class="secondary">Export backup</button><button id="import" class="secondary">Import backup</button><button id="syncCloud" class="secondary" type="button">Reload OneDrive</button><button id="exitDashboard" class="danger" type="button">Sign out</button></div></header><input id="excelFile" type="file" accept=".xlsx,.xls,.csv" hidden><input id="importFile" type="file" accept=".json" hidden>
-<section class="panel"><h2>OneDrive connection</h2><p>Sign in with your Microsoft account to load and save your family portfolio in OneDrive.</p><button id="connectCloud">Connect OneDrive</button><span id="cloudState" role="status" aria-live="polite" style="display:inline-block;margin:8px 10px;padding:8px 12px;border-radius:20px;background:#eef3fc;color:#28486f;font-weight:600">Not connected</span><div id="cloudDetail" class="muted" aria-live="polite">Sign in to load your portfolio.</div></section><section class="panel"><div class="flex"><div><label for="profile">Active family profile</label><select id="profile" style="min-width:230px"></select></div><div class="toolbar"><button id="addProfile">Add profile</button><button id="renameProfile" class="secondary">Rename</button><button id="deleteProfile" class="danger">Delete profile</button></div></div><p id="profileNote" class="hint"></p></section>
+<section class="panel"><h2>OneDrive connection</h2><p>Sign in with your Microsoft account to load and save your family portfolio in OneDrive.</p><button id="connectCloud">Connect OneDrive</button><button id="migrateStorage" class="secondary" type="button" disabled>Migrate to separate files</button><span id="cloudState" role="status" aria-live="polite" style="display:inline-block;margin:8px 10px;padding:8px 12px;border-radius:20px;background:#eef3fc;color:#28486f;font-weight:600">Not connected</span><div id="cloudDetail" class="muted" aria-live="polite">Sign in to load your portfolio.</div></section><section class="panel"><div class="flex"><div><label for="profile">Active family profile</label><select id="profile" style="min-width:230px"></select></div><div class="toolbar"><button id="addProfile">Add profile</button><button id="renameProfile" class="secondary">Rename</button><button id="deleteProfile" class="danger">Delete profile</button></div></div><p id="profileNote" class="hint"></p></section>
 <section class="cards"><div class="card"><div class="label">Total invested</div><div class="value" id="invested">₹0</div></div><div class="card"><div class="label">Current value</div><div class="value" id="current">₹0</div></div><div class="card"><div class="label">Gain / loss</div><div class="value" id="profit">₹0</div></div><div class="card"><div class="label">Absolute return</div><div class="value" id="return">0%</div></div><div class="card"><div class="label">Consolidated XIRR</div><div class="value" id="totalXirr">—</div><div class="muted" id="xirrNote">All holdings in selected view</div></div></section>
 <section class="panel" id="entryPanel"><h2>Add fund</h2><form id="addForm" class="form"><div class="search"><label for="scheme">Search fund</label><input id="scheme" autocomplete="off" placeholder="Search exact scheme and plan" required><div id="results" class="results hidden"></div></div><div><label for="amount">Invested (₹)</label><input id="amount" type="number" step="any" min="0.01" required></div><div><label for="units">Units held</label><input id="units" type="number" step="any" min="0.000001" required></div><button type="submit">Add fund</button></form></section>
 <section class="panel"><h2>Holdings <span id="count" class="muted"></span></h2><div class="scroll"><table><thead><tr><th>Fund / profile</th><th>Invested</th><th>Units</th><th>NAV</th><th>NAV date</th><th>Current value</th><th>Gain / loss</th><th>XIRR (annualized)</th><th>Actions</th></tr></thead><tbody id="rows"></tbody></table></div><p class="hint" id="empty">No holdings yet.</p></section>
@@ -25,7 +25,7 @@ function valid(h){return h&&Number.isSafeInteger(Number(h.code))&&Number(h.code)
 try{let v=JSON.parse(localStorage.getItem(KEY)||'null');if(v&&Array.isArray(v.profiles))profiles=v.profiles.filter(p=>p&&typeof p.id==='string'&&typeof p.name==='string'&&Array.isArray(p.holdings)).map(p=>({...p,holdings:p.holdings.filter(valid)}));else{let old=JSON.parse(localStorage.getItem(OLD)||'[]');profiles=[{id:'p1',name:'My Portfolio',holdings:Array.isArray(old)?old.filter(valid):[]}]}}catch{}if(!profiles.length)profiles=[{id:'p1',name:'My Portfolio',holdings:[]}];
 const all=()=>profiles.flatMap(p=>p.holdings),currentProfile=()=>profiles.find(p=>p.id===active),holdings=()=>active==='family'?all():currentProfile()?.holdings||[],say=t=>$('status').textContent=t;
 const APP_CLIENT_ID='89d4cafe-f642-4bea-a11a-e6940d152a28';
-  let writeQueue=Promise.resolve(),client=null,item=null,connected=false,hasPendingSave=false,saveBroken=false;
+  let writeQueue=Promise.resolve(),client=null,item=null,connected=false,hasPendingSave=false,saveBroken=false,storageMode="none",manifest=null,manifestItem=null,legacyItem=null;
   function syncState(label,detail='',kind='neutral'){
     const badge=$('cloudState'),description=$('cloudDetail');
     badge.textContent=label;description.textContent=detail;
@@ -43,19 +43,77 @@ async function token(){
     catch(e){if(isInteractionNeeded(e)){syncState('Sign in required','Select Connect OneDrive to renew access.','warn');throw Error('Sign in required. Select Connect OneDrive.')}throw e}
   }
 async function request(url,opt={}){const r=await fetch(url,{...opt,headers:{Authorization:'Bearer '+await token(),...(opt.headers||{})},cache:'no-store'});if(!r.ok){const e=Error('OneDrive HTTP '+r.status);e.status=r.status;throw e}return r}
-async function meta(){try{return await(await request(base+':/family-portfolio.json')).json()}catch(e){if(e.status===404)return null;throw e}}
-async function loadCloud(){await writeQueue.catch(()=>{});syncState('Syncing','Loading portfolio from OneDrive…');item=await meta();if(item){const d=await(await request('https://graph.microsoft.com/v1.0/me/drive/items/'+encodeURIComponent(item.id)+'/content')).json();if(!Array.isArray(d.profiles))throw Error('Invalid portfolio JSON');profiles=d.profiles;sipSchedules=Array.isArray(d.sipSchedules)?d.sipSchedules.filter(validSip):[]}else {sipSchedules=[];profiles=[{id:'p1',name:'My Portfolio',holdings:[]}]};active='family';connected=true;saveBroken=false;hasPendingSave=false;writeQueue=Promise.resolve();lock(false);profileUI();syncState('Connected',item?'Portfolio loaded from OneDrive.':'Connected; no portfolio file yet.','good');say('Connected to OneDrive. '+(item?'Portfolio loaded.':'No portfolio file yet; import backup or add holdings.'))}
-function save(){
-    if(!connected||saveBroken){syncState('Error','Changes not saved. Export backup, then reload.','bad');return Promise.reject(Error('Cloud not ready for saving'))}
-    const snapshot=JSON.stringify({profiles,sipSchedules},null,2);hasPendingSave=true;syncState('Syncing','Saving portfolio to OneDrive…');
+  // Profile files use immutable revision names; profiles.json is the manifest pointer.
+  // Commit manifest LAST so a failed partial write does not replace the active dataset.
+  async function fileMeta(name){try{return await(await request(base+':/'+encodeURIComponent(name))).json()}catch(e){if(e.status===404)return null;throw e}}
+  async function fileRead(name){const r=await request(base+':/'+encodeURIComponent(name)+':/content');return r.json()}
+  async function fileWrite(name,obj){const r=await request(base+':/'+encodeURIComponent(name)+':/content',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj,null,2)});return r.json()}
+  async function loadCloud(){
+    await writeQueue.catch(()=>{});syncState('Syncing','Loading portfolio from OneDrive…');
+    const m=await fileMeta('profiles.json');
+    if(m){
+      const d=await fileRead('profiles.json');
+      if(d.schema!==2||!Array.isArray(d.profiles)||typeof d.schedulesFile!=='string')throw Error('Invalid profiles.json manifest');
+      const loaded=[];
+      for(const entry of d.profiles){if(!entry||typeof entry.id!=='string'||typeof entry.file!=='string'||!/^profile_[a-zA-Z0-9_-]+\.json$/.test(entry.file))throw Error('Invalid profile reference');const p=await fileRead(entry.file);if(p.id!==entry.id||!Array.isArray(p.holdings))throw Error('Profile data mismatch: '+entry.id);loaded.push(p)}
+      const sched=await fileRead(d.schedulesFile);
+      if(!Array.isArray(sched.sipSchedules))throw Error('Invalid SIP schedule data');
+      profiles=loaded;sipSchedules=sched.sipSchedules.filter(validSip);manifest=d;manifestItem=m;storageMode='split';$('migrateStorage').disabled=true;
+    }else{
+      legacyItem=await fileMeta('family-portfolio.json');
+      if(legacyItem){const d=await fileRead('family-portfolio.json');if(!Array.isArray(d.profiles))throw Error('Invalid legacy portfolio');profiles=d.profiles;sipSchedules=Array.isArray(d.sipSchedules)?d.sipSchedules.filter(validSip):[];storageMode='legacy';syncState('Migration needed','Export backup, then migrate to separate files.','warn')}
+      else{profiles=[{id:'p1',name:'My Portfolio',holdings:[]}];sipSchedules=[];storageMode='new'}
+      manifest=null;manifestItem=null;$('migrateStorage').disabled=false;
+    }
+    active='family';connected=true;saveBroken=false;hasPendingSave=false;writeQueue=Promise.resolve();lock(storageMode!=='split');$('migrateStorage').disabled=storageMode==='split';profileUI();
+    if(storageMode==='split')syncState('Connected','Separate profile JSON files loaded.','good');
+    else syncState('Migration needed','Export backup, then select Migrate to separate files.','warn');
+    say(storageMode==='split'?'Loaded separate profile files.':'Please export a JSON backup and migrate to separate profile files before editing.');
+  }
+  async function commitSnapshot(snapshot,expectedManifest,expectedItem){
+    const current=await fileMeta('profiles.json');
+    if((current?.eTag||null)!==(expectedItem?.eTag||null))throw Error('OneDrive manifest changed on another device. Export backup and reload.');
+    const id=Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10);
+    const next={schema:2,version:id,profiles:[],schedulesFile:'sip_schedules_'+id+'.json'};
+    // Reuse unmodified profile revisions; write changed profiles only.
+    for(const p of snapshot.profiles){
+      const old=expectedManifest?.profiles?.find(x=>x.id===p.id);
+      const previous=old?await fileRead(old.file):null;
+      const file=previous&&JSON.stringify(previous)===JSON.stringify(p)?old.file:'profile_'+p.id.replace(/[^a-zA-Z0-9_-]/g,'_')+'_'+id+'.json';
+      if(file!==old?.file)await fileWrite(file,p);
+      next.profiles.push({id:p.id,name:p.name,file});
+    }
+    const oldSchedule=expectedManifest?.schedulesFile?await fileRead(expectedManifest.schedulesFile):null;
+    if(oldSchedule&&JSON.stringify(oldSchedule.sipSchedules)===JSON.stringify(snapshot.sipSchedules))next.schedulesFile=expectedManifest.schedulesFile;
+    else await fileWrite(next.schedulesFile,{sipSchedules:snapshot.sipSchedules});
+    const again=await fileMeta('profiles.json');
+    if((again?.eTag||null)!==(expectedItem?.eTag||null))throw Error('Manifest changed during save; changes not activated. Export backup and reload.');
+    const written=await fileWrite('profiles.json',next);
+    return {next,written};
+  }
+  function save(){
+    if(!connected||saveBroken||storageMode!=='split'){syncState('Error','Not saved. Migrate storage or reload first.','bad');return Promise.reject(Error('Storage not ready'))}
+    const snapshot=structuredClone({profiles,sipSchedules});hasPendingSave=true;syncState('Syncing','Saving profile files to OneDrive…');
     writeQueue=writeQueue.then(async()=>{
-      const remote=await meta();if((remote?.eTag||null)!==(item?.eTag||null))throw Error('Another device changed the OneDrive file. Export backup and reload.');
-      item=await(await request(base+':/family-portfolio.json:/content',{method:'PUT',headers:{'Content-Type':'application/json'},body:snapshot})).json();
-      hasPendingSave=false;syncState('Saved','Latest changes saved to OneDrive.','good');
-    }).catch(e=>{hasPendingSave=false;saveBroken=true;syncState('Error','Save failed: '+e.message,'bad');say('SAVE ERROR: '+e.message+'; export backup and reload before editing.');throw e});
+      const result=await commitSnapshot(snapshot,manifest,manifestItem);manifest=result.next;manifestItem=result.written;hasPendingSave=false;syncState('Saved','Separate profile files saved in OneDrive.','good');
+    }).catch(e=>{hasPendingSave=false;saveBroken=true;syncState('Error','Save failed: '+e.message,'bad');say('SAVE ERROR: '+e.message+'; export backup and reload.');throw e});
     writeQueue.catch(()=>{});return writeQueue;
   }
-  async function initializeClient(id){
+  $('migrateStorage').onclick=async()=>{
+    if(!connected||storageMode==='split')return;
+    if(!confirm('First export a JSON backup. Create separate profile files in OneDrive now? The old family-portfolio.json will be kept unchanged.'))return;
+    const btn=$('migrateStorage');btn.disabled=true;syncState('Migrating','Creating separate profile files…');
+    try{
+      const before=await fileMeta('profiles.json');if(before)throw Error('Separate files already exist. Reload OneDrive.');
+      if(storageMode==='legacy'){const current=await fileMeta('family-portfolio.json');if(current?.eTag!==legacyItem?.eTag)throw Error('Legacy portfolio changed; reload before migration.')}
+      const snap=structuredClone({profiles,sipSchedules});const result=await commitSnapshot(snap,null,null);
+      // Read back the manifest and every referenced file before allowing edits.
+      for(const ref of result.next.profiles){const p=await fileRead(ref.file);const original=snap.profiles.find(x=>x.id===ref.id);if(JSON.stringify(p)!==JSON.stringify(original))throw Error('Verification failed for '+ref.id)}
+      const check=await fileRead(result.next.schedulesFile);if(JSON.stringify(check.sipSchedules)!==JSON.stringify(snap.sipSchedules))throw Error('SIP verification failed');
+      storageMode='split';manifest=result.next;manifestItem=result.written;lock(false);btn.disabled=true;profileUI();syncState('Connected','Migration verified; legacy file preserved.','good');say('Migration complete. Separate files are active; legacy file retained.');
+    }catch(e){btn.disabled=false;syncState('Error','Migration not verified: '+e.message,'bad');say('Migration error: '+e.message+'; do not edit until reloaded.');}
+  };
+async function initializeClient(id){
     if(!window.msal?.PublicClientApplication)throw Error('Microsoft sign-in library unavailable');
     if(!client){client=new msal.PublicClientApplication({auth:{clientId:id,authority:'https://login.microsoftonline.com/consumers',redirectUri:location.origin+location.pathname},cache:{cacheLocation:'sessionStorage'}});await client.initialize();await client.handleRedirectPromise()}
   }
