@@ -147,7 +147,7 @@ function td(tr,text,cls=''){const x=document.createElement('td');x.textContent=t
 function render(){const body=$('rows');body.replaceChildren();let invested=0,value=0,missing=0;for(const h of holdings()){const tr=document.createElement('tr'),v=Number(h.nav)*Number(h.units),ok=Number(h.nav)>0&&Number.isFinite(v);invested+=Number(h.invested);if(ok)value+=v;else missing++;let cell=td(tr,h.name);let p=profiles.find(p=>p.holdings.includes(h));let small=document.createElement('div');small.className='muted';small.textContent=(p?.name||'')+' · Code '+h.code;cell.append(small);td(tr,money(h.invested));td(tr,fmt(h.units));td(tr,ok?'₹'+fmt(h.nav):'Unavailable');td(tr,h.date||'—');td(tr,ok?money(v):'—');const gain=v-h.invested;td(tr,ok?money(gain)+' ('+(gain/h.invested*100).toFixed(2)+'%)':'—',ok?(gain>=0?'good':'bad'):'');const xirr=calculateXirr(h);td(tr,xirr===null?'—':xirr.toFixed(2)+'%',xirr===null?'':xirr>=0?'good':'bad');const actions=td(tr,'');actions.className='actions';const drill=document.createElement('button');drill.textContent='Drill down';drill.type='button';drill.className='secondary';drill.disabled=!Array.isArray(h.transactions)||!h.transactions.length;drill.addEventListener('click',()=>showDetails(h));actions.append(drill);const edit=document.createElement('button');edit.textContent='Edit';edit.type='button';edit.className='secondary';edit.disabled=active==='family';edit.addEventListener('click',()=>{editing=h;$('editFund').textContent=h.name+' · '+h.code;$('editInvested').value=h.invested;$('editUnits').value=h.units;$('editDialog').showModal()});const remove=document.createElement('button');remove.textContent='Remove';remove.type='button';remove.className='danger';remove.disabled=active==='family';remove.addEventListener('click',()=>{if(confirm('Remove this holding from '+currentProfile().name+'?')){const list=currentProfile().holdings;list.splice(list.indexOf(h),1);save();render()}});actions.append(edit,remove);body.append(tr)}$('count').textContent='('+holdings().length+')';$('empty').hidden=holdings().length>0;$('invested').textContent=money(invested);$('current').textContent=(missing?'Partial: ':'')+money(value);$('profit').textContent=missing?'Incomplete':money(value-invested);$('return').textContent=missing?'Incomplete':invested?((value-invested)/invested*100).toFixed(2)+'%':'0.00%';$('profit').className=$('return').className='value '+(value>=invested?'good':'bad');const combined=calculateConsolidatedXirr(holdings());$('totalXirr').textContent=combined===null?'—':combined.toFixed(2)+'%';$('totalXirr').className='value '+(combined===null?'':combined>=0?'good':'bad');$('xirrNote').textContent=combined===null?'Requires complete transaction histories and NAV dates':'Annualized, all funds in selected view'}
 function parseDate(v){if(v instanceof Date&&!isNaN(v))return v;let s=String(v||'').trim(),m;if((m=s.match(/^(\d{2})[\/-](\d{2})[\/-](\d{4})$/)))return checkedDate(+m[3],+m[2],+m[1]);if((m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/)))return checkedDate(+m[1],+m[2],+m[3]);return null}function checkedDate(y,m,d){let x=new Date(Date.UTC(y,m-1,d));return x.getUTCFullYear()===y&&x.getUTCMonth()===m-1&&x.getUTCDate()===d?x:null}
   function normalizedDate(v){const d=parseDate(v);if(!d)throw Error('Invalid transaction date: '+String(v));return d.toISOString().slice(0,10)}
-  function sameInstallment(a,b){const da=parseDate(a.date),db=parseDate(b.date);return !!(da&&db&&Math.abs(da-db)<=10*86400000&&Math.abs(Number(a.amount)-Number(b.amount))<=0.02)}
+  function sameInstallment(a,b){const da=parseDate(a.date),db=parseDate(b.date);return !!(da&&db&&Math.abs(da-db)<=10*86400000&&Math.abs(Number(a.amount)-Number(b.amount))<=Math.max(5,Number(a.amount)*0.01))}
   function reconcileImport(oldTx,newTx){
     const estimates=(oldTx||[]).filter(t=>t.status==='Estimated'||t.type==='Estimated SIP');
     const unmatched=[];let replaced=0;
@@ -258,7 +258,7 @@ async function generateDueSips(){
     if(due<begin||due>end){cursor=following;continue}
     const existing=profile.holdings.find(h=>Number(h.code)===Number(s.code));
     const tx=existing?.transactions||[];
-    if(tx.some(t=>t.scheduleId===s.id&&t.installment===cursor)||tx.some(t=>{const d=parseDate(t.date),dueD=parseDate(due);return d&&dueD&&Math.abs(d.getTime()-dueD.getTime())<=10*86400000&&Math.abs(Number(t.amount)-Number(s.amount))<0.02&&!/redemption|switch out|withdraw/i.test(String(t.type||''))})){skipped++;cursor=following;continue}
+    if(tx.some(t=>t.scheduleId===s.id&&t.installment===cursor)||tx.some(t=>{const d=parseDate(t.date),dueD=parseDate(due);return d&&dueD&&Math.abs(d.getTime()-dueD.getTime())<=10*86400000&&Math.abs(Number(t.amount)-Number(s.amount))<=Math.max(5,Number(s.amount)*0.01)&&!/redemption|switch out|withdraw/i.test(String(t.type||''))})){skipped++;cursor=following;continue}
     const entry=series.find(x=>x.date>=due&&x.date<=today);
     if(!entry){waiting++;cursor=following;continue}
     // Avoid creating a duplicate holding when the same scheme already exists.
@@ -292,6 +292,31 @@ async function generateDueSips(){
  finally{autoBusy=false;$('generateSips').disabled=false}
 }
 $('generateSips').onclick=generateDueSips;
+function potentialDuplicateMatches(h,estimate){
+  const due=parseDate(estimate.scheduledDate||estimate.date);
+  if(!due)return [];
+  return (h.transactions||[]).filter(t=>t!==estimate&&!reviewIsEstimate(t)&&
+    !/redemption|switch out|withdraw/i.test(String(t.type||''))&&
+    parseDate(t.date)&&Math.abs(parseDate(t.date)-due)<=10*86400000&&
+    Math.abs(Number(t.amount)-Number(estimate.amount))<=Math.max(5,Number(estimate.amount)*0.01));
+}
+async function resolveDuplicate(h,estimate){
+  if(!connected||saveBroken||hasPendingSave){say('Wait for OneDrive synchronization before resolving.');return}
+  const matches=potentialDuplicateMatches(h,estimate);
+  if(matches.length!==1){alert(matches.length?'Multiple potential matches found. Resolve manually using the source statement.':'No unique matching imported transaction found.');return}
+  const actual=matches[0];
+  const details='Estimated: '+estimate.date+' | '+money(estimate.amount)+' | '+fmt(estimate.units)+' units\n'+
+    'Imported: '+actual.date+' | '+money(actual.amount)+' | '+fmt(actual.units)+' units';
+  if(!confirm('POTENTIAL DUPLICATE\n'+details+'\n\nKeep the imported transaction and remove the estimate? Verify the imported record against your statement before continuing.'))return;
+  const old=structuredClone({profiles,sipSchedules});
+  const idx=h.transactions.indexOf(estimate);if(idx<0)return;
+  h.transactions.splice(idx,1);
+  actual.status='Confirmed';actual.reconciledEstimate={date:estimate.date,amount:estimate.amount,units:estimate.units,at:new Date().toISOString()};
+  recalcHolding(h);
+  // Existing imported transaction now satisfies the installment; the normal duplicate check also applies.
+  try{await save();render();renderSipSchedules();renderReviewTransactions();say('Duplicate estimate removed; imported transaction retained. OneDrive saved.')}
+  catch(e){profiles=old.profiles;sipSchedules=old.sipSchedules;profileUI();say('OneDrive save failed. Export backup and reload: '+e.message)}
+}
 function reviewIsEstimate(t){return t.status==='Estimated'||t.type==='Estimated SIP'}
 function recalcHolding(h){
   h.invested=Number((h.transactions||[]).reduce((n,t)=>n+Number(t.amount),0).toFixed(2));
@@ -306,7 +331,7 @@ function renderReviewTransactions(){
       const button=(label,fn,cls='secondary')=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.className=cls;b.onclick=fn;cell.append(b)};
       button('Confirm',()=>reviewTransaction(p,h,t,'confirm'));
       button('Correct',()=>reviewTransaction(p,h,t,'correct'));
-      button('Reject',()=>reviewTransaction(p,h,t,'reject'),'danger');body.append(tr);
+      button('Reject',()=>reviewTransaction(p,h,t,'reject'),'danger');if(potentialDuplicateMatches(h,t).length===1)button('Resolve Duplicate',()=>resolveDuplicate(h,t));body.append(tr);
     }
   }
   $('reviewSummary').textContent=count+' estimated SIP transaction(s) awaiting review in selected profile view.';
