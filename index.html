@@ -115,7 +115,7 @@ const APP_CLIENT_ID='89d4cafe-f642-4bea-a11a-e6940d152a28';
   function isInteractionNeeded(e){return ['interaction_required','login_required','consent_required'].some(x=>String(e?.errorCode||e?.message||'').includes(x))}
 
 const base='https://graph.microsoft.com/v1.0/me/drive/special/approot';
-function lock(v){for(const b of document.querySelectorAll('button'))if(!['connectCloud','export'].includes(b.id))b.disabled=v}
+function lock(v){for(const b of document.querySelectorAll('button'))if(!['connectCloud','export','generateSips'].includes(b.id))b.disabled=v}
 async function token(){
     const account=client?.getAllAccounts()[0];if(!account)throw Error('Sign in required');
     const req={account,scopes:['Files.ReadWrite.AppFolder']};
@@ -471,7 +471,7 @@ async function generateDueSips(){
  if(autoBusy||!connected||saveBroken||storageMode!=='split'||hasPendingSave){$('autoSipStatus').textContent='Cannot check SIPs yet: '+(autoBusy?'another check is running':!connected?'OneDrive disconnected':saveBroken?'previous save failed':storageMode!=='split'?'profile storage not ready':'OneDrive save in progress')+'.';return;}
  const today=istToday();const activeSchedules=sipSchedules.filter(x=>x.status==='Active'&&x.autoFrom&&x.autoFrom<=today);
  if(!activeSchedules.length){$('autoSipStatus').textContent='No active automatic SIP schedules due. '+sipSchedules.map(x=>x.scheme+' ('+x.code+'): '+x.status+', autoFrom '+(x.autoFrom||'not enabled')).join(' | ');return}
- autoBusy=true;$('generateSips').disabled=true;$('autoSipStatus').textContent='Checking NAV history and due SIPs…';
+ autoBusy=true;$('generateSips').disabled=false;$('autoSipStatus').textContent='Checking NAV history and due SIPs…';
  let added=0,skipped=0,waiting=0;const problems=[],details=[];const excluded=sipSchedules.filter(x=>!activeSchedules.includes(x)).map(x=>x.scheme+' ('+x.code+'): '+(x.status!=='Active'?'status '+x.status:!x.autoFrom?'Auto OFF':'autoFrom '+x.autoFrom+' after today'));
  try{
   await writeQueue;
@@ -529,7 +529,7 @@ async function generateDueSips(){
  }catch(e){$('autoSipStatus').textContent='Automatic SIP check failed: '+e.message;say('Auto SIP error: '+e.message)}
  finally{autoBusy=false;$('generateSips').disabled=false}
 }
-$('generateSips').onclick=generateDueSips;
+$('generateSips').disabled=false;$('generateSips').onclick=generateDueSips;
 function potentialDuplicateMatches(h,estimate){
   const due=parseDate(estimate.scheduledDate||estimate.date);
   if(!due)return [];
