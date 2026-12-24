@@ -468,21 +468,21 @@ async function historyFor(code){
     throw Error('NAV history unavailable for '+key+'; '+errors.join('; '));
   }function enableAutoSip(s){if(s.autoFrom){if(!confirm('Disable automatic generation for this schedule? Existing estimates remain.'))return;delete s.autoFrom;save();renderSipSchedules();return}const from=firstDayOfMonth(istToday());if(!confirm('Enable estimated SIP generation from '+from+'? Earlier months will NOT be generated. This does not verify payment or actual allotment.'))return;s.autoFrom=from;save().then(()=>{renderSipSchedules();generateDueSips()}).catch(()=>{});renderSipSchedules()}
 async function generateDueSips(){
- if(autoBusy||!connected||saveBroken||storageMode!=='split'||hasPendingSave)return;
+ if(autoBusy||!connected||saveBroken||storageMode!=='split'||hasPendingSave){$('autoSipStatus').textContent='Cannot check SIPs yet: '+(autoBusy?'another check is running':!connected?'OneDrive disconnected':saveBroken?'previous save failed':storageMode!=='split'?'profile storage not ready':'OneDrive save in progress')+'.';return;}
  const today=istToday();const activeSchedules=sipSchedules.filter(x=>x.status==='Active'&&x.autoFrom&&x.autoFrom<=today);
- if(!activeSchedules.length){$('autoSipStatus').textContent='No active automatic SIP schedules due.';return}
+ if(!activeSchedules.length){$('autoSipStatus').textContent='No active automatic SIP schedules due. '+sipSchedules.map(x=>x.scheme+' ('+x.code+'): '+x.status+', autoFrom '+(x.autoFrom||'not enabled')).join(' | ');return}
  autoBusy=true;$('generateSips').disabled=true;$('autoSipStatus').textContent='Checking NAV history and due SIPs…';
- let added=0,skipped=0,waiting=0;const problems=[],details=[];
+ let added=0,skipped=0,waiting=0;const problems=[],details=[];const excluded=sipSchedules.filter(x=>!activeSchedules.includes(x)).map(x=>x.scheme+' ('+x.code+'): '+(x.status!=='Active'?'status '+x.status:!x.autoFrom?'Auto OFF':'autoFrom '+x.autoFrom+' after today'));
  try{
   await writeQueue;
   for(const s of activeSchedules){
    const profile=profiles.find(p=>p.id===s.profileId);if(!profile){problems.push(s.scheme+' ('+s.code+'): profile not found');continue;}
-   const begin=[s.start,s.autoFrom].sort().pop(),end=[today,s.end||today].sort()[0];if(begin>end)continue;
+   const begin=[s.start,s.autoFrom].sort().pop(),end=[today,s.end||today].sort()[0];if(begin>end){details.push(s.scheme+' ('+s.code+'): no due installments (start/autoFrom '+begin+', end '+end+')');continue;}
    let series;try{series=await historyFor(s.code)}catch(e){problems.push(s.scheme+' ('+s.code+'): '+e.message);continue}
    let cursor=begin.slice(0,7),limit=0;
    while(cursor<=end.slice(0,7)&&limit++<36){
     if((s.rejectedInstallments||[]).includes(cursor)){skipped++;const nextMonth=new Date(Date.UTC(Number(cursor.slice(0,4)),Number(cursor.slice(5,7)),1));cursor=isoUTC(nextMonth).slice(0,7);continue}const due=dueDate(s,cursor);const next=new Date(Date.UTC(Number(cursor.slice(0,4)),Number(cursor.slice(5,7)),1));const following=isoUTC(next).slice(0,7);
-    if(due<begin||due>end){cursor=following;continue}
+    if(due<begin||due>end){details.push(s.scheme+' ('+s.code+') '+cursor+': not due (scheduled '+due+', range '+begin+' to '+end+')');cursor=following;continue}
     const existing=profile.holdings.find(h=>Number(h.code)===Number(s.code));
     const tx=existing?.transactions||[];
     // A prior month's transaction must never suppress this month's installment.
@@ -524,7 +524,7 @@ async function generateDueSips(){
     }
   }
   if(added||navChanged){await save();render();renderSipSchedules();renderReviewTransactions()}
-  const msg=added+' estimated SIP(s) added; '+skipped+' already recorded; '+waiting+' awaiting NAV.'+(problems.length?' '+problems.length+' fund(s) could not be checked: '+problems.join(' | '):'')+(details.length?' Details: '+details.slice(-20).join(' | '):'');
+  const msg=added+' estimated SIP(s) added; '+skipped+' already recorded; '+waiting+' awaiting NAV.'+(problems.length?' '+problems.length+' fund(s) could not be checked: '+problems.join(' | '):'')+(details.length?' Details: '+details.slice(-25).join(' | '):'')+(excluded.length?' Excluded schedules: '+excluded.join(' | '):'');
   $('autoSipStatus').textContent=msg;
  }catch(e){$('autoSipStatus').textContent='Automatic SIP check failed: '+e.message;say('Auto SIP error: '+e.message)}
  finally{autoBusy=false;$('generateSips').disabled=false}
