@@ -431,22 +431,33 @@ async function generateDueSips(){
  const today=istToday();const activeSchedules=sipSchedules.filter(x=>x.status==='Active'&&x.autoFrom&&x.autoFrom<=today);
  if(!activeSchedules.length){$('autoSipStatus').textContent='No active automatic SIP schedules due.';return}
  autoBusy=true;$('generateSips').disabled=true;$('autoSipStatus').textContent='Checking NAV history and due SIPs…';
- let added=0,skipped=0,waiting=0;const problems=[];
+ let added=0,skipped=0,waiting=0;const problems=[],details=[];
  try{
   await writeQueue;
   for(const s of activeSchedules){
-   const profile=profiles.find(p=>p.id===s.profileId);if(!profile)continue;
+   const profile=profiles.find(p=>p.id===s.profileId);if(!profile){problems.push(s.scheme+' ('+s.code+'): profile not found');continue;}
    const begin=[s.start,s.autoFrom].sort().pop(),end=[today,s.end||today].sort()[0];if(begin>end)continue;
-   let series;try{series=await historyFor(s.code)}catch(e){problems.push(s.scheme+': '+e.message);continue}
+   let series;try{series=await historyFor(s.code)}catch(e){problems.push(s.scheme+' ('+s.code+'): '+e.message);continue}
    let cursor=begin.slice(0,7),limit=0;
    while(cursor<=end.slice(0,7)&&limit++<36){
     if((s.rejectedInstallments||[]).includes(cursor)){skipped++;const nextMonth=new Date(Date.UTC(Number(cursor.slice(0,4)),Number(cursor.slice(5,7)),1));cursor=isoUTC(nextMonth).slice(0,7);continue}const due=dueDate(s,cursor);const next=new Date(Date.UTC(Number(cursor.slice(0,4)),Number(cursor.slice(5,7)),1));const following=isoUTC(next).slice(0,7);
     if(due<begin||due>end){cursor=following;continue}
     const existing=profile.holdings.find(h=>Number(h.code)===Number(s.code));
     const tx=existing?.transactions||[];
-    if(tx.some(t=>t.scheduleId===s.id&&t.installment===cursor)||tx.some(t=>{const d=parseDate(t.date),dueD=parseDate(due);return d&&dueD&&Math.abs(d.getTime()-dueD.getTime())<=10*86400000&&Math.abs(Number(t.amount)-Number(s.amount))<=Math.max(5,Number(s.amount)*0.01)&&!/redemption|switch out|withdraw/i.test(String(t.type||''))})){skipped++;cursor=following;continue}
+    // A prior month's transaction must never suppress this month's installment.
+      const linked=tx.find(t=>t.scheduleId===s.id&&t.installment===cursor);
+      const inMonth=tx.filter(t=>{
+        const d=parseDate(t.date);
+        return d&&isoUTC(d).slice(0,7)===cursor&&
+          !/redemption|switch out|withdraw/i.test(String(t.type||''))&&
+          Math.abs(Number(t.amount)-Number(s.amount))<=Math.max(5,Number(s.amount)*0.01);
+      });
+      if(linked||inMonth.length){
+        skipped++;details.push(s.scheme+' ('+s.code+') '+cursor+': already recorded on '+(linked?.date||inMonth.map(t=>t.date).join(', ')));
+        cursor=following;continue;
+      }
     const entry=series.find(x=>x.date>=due&&x.date<=today);
-    if(!entry){waiting++;cursor=following;continue}
+    if(!entry){waiting++;details.push(s.scheme+' ('+s.code+') '+cursor+': awaiting NAV on/after '+due);cursor=following;continue}
     // Avoid creating a duplicate holding when the same scheme already exists.
     let h=existing;
     if(!h){h={code:Number(s.code),name:s.scheme,invested:0,units:0,nav:0,date:'',transactions:[]};profile.holdings.push(h)}
@@ -455,7 +466,7 @@ async function generateDueSips(){
     h.transactions.push({date:entry.date,type:'Estimated SIP',amount:Number(s.amount),units,status:'Estimated',scheduleId:s.id,installment:cursor,scheduledDate:due,navDate:entry.date,estimatedNav:entry.nav});
     h.invested=Number((Number(h.invested)+Number(s.amount)).toFixed(2));h.units=Number((Number(h.units)+units).toFixed(6));
     const last=series[series.length-1];if(last&&(!h.date||parseDate(h.date)<parseDate(last.date))){h.nav=last.nav;h.date=last.date}
-    added++;cursor=following;
+    added++;details.push(s.scheme+' ('+s.code+') '+cursor+': estimated on '+entry.date);cursor=following;
    }
   }
   // Keep current valuation independent from the installment NAV.
@@ -472,7 +483,7 @@ async function generateDueSips(){
     }
   }
   if(added||navChanged){await save();render();renderSipSchedules();renderReviewTransactions()}
-  const msg=added+' estimated SIP(s) added; '+skipped+' already recorded; '+waiting+' awaiting NAV.'+(problems.length?' '+problems.length+' fund(s) could not be checked.':'');
+  const msg=added+' estimated SIP(s) added; '+skipped+' already recorded; '+waiting+' awaiting NAV.'+(problems.length?' '+problems.length+' fund(s) could not be checked: '+problems.join(' | '):'')+(details.length?' Details: '+details.slice(-20).join(' | '):'');
   $('autoSipStatus').textContent=msg;say(msg);
  }catch(e){$('autoSipStatus').textContent='Automatic SIP check failed: '+e.message;say('Auto SIP error: '+e.message)}
  finally{autoBusy=false;$('generateSips').disabled=false}
