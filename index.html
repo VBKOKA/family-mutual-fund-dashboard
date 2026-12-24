@@ -214,7 +214,20 @@ function profileUI(){const sel=$('profile');sel.replaceChildren();for(const p of
 function td(tr,text,cls=''){const x=document.createElement('td');x.textContent=text;x.className=cls;tr.append(x);return x}
 function render(){const body=$('rows');body.replaceChildren();let invested=0,value=0,missing=0;for(const h of holdings()){const tr=document.createElement('tr'),v=Number(h.nav)*Number(h.units),ok=Number(h.nav)>0&&Number.isFinite(v);invested+=Number(h.invested);if(ok)value+=v;else missing++;let cell=td(tr,h.name);let p=profiles.find(p=>p.holdings.includes(h));let small=document.createElement('div');small.className='muted';small.textContent=(p?.name||'')+' · Code '+h.code;cell.append(small);td(tr,money(h.invested));td(tr,fmt(h.units));td(tr,ok?'₹'+fmt(h.nav):'Unavailable');td(tr,h.date||'—');td(tr,ok?money(v):'—');const gain=v-h.invested;td(tr,ok?money(gain)+' ('+(gain/h.invested*100).toFixed(2)+'%)':'—',ok?(gain>=0?'good':'bad'):'');const xirr=calculateXirr(h);td(tr,xirr===null?'—':xirr.toFixed(2)+'%',xirr===null?'':xirr>=0?'good':'bad');const actions=td(tr,'');actions.className='actions';const drill=document.createElement('button');drill.textContent='Drill down';drill.type='button';drill.className='secondary';drill.disabled=!Array.isArray(h.transactions)||!h.transactions.length;drill.addEventListener('click',()=>showDetails(h));actions.append(drill);const edit=document.createElement('button');edit.textContent='Edit';edit.type='button';edit.className='secondary';edit.disabled=active==='family';edit.addEventListener('click',()=>{editing=h;$('editFund').textContent=h.name+' · '+h.code;$('editInvested').value=h.invested;$('editUnits').value=h.units;$('editDialog').showModal()});const remove=document.createElement('button');remove.textContent='Remove';remove.type='button';remove.className='danger';remove.disabled=active==='family';remove.addEventListener('click',()=>{if(confirm('Remove this holding from '+currentProfile().name+'?')){const list=currentProfile().holdings;list.splice(list.indexOf(h),1);save();render()}});actions.append(edit,remove);body.append(tr)}$('count').textContent='('+holdings().length+')';$('empty').hidden=holdings().length>0;$('invested').textContent=money(invested);$('current').textContent=(missing?'Partial: ':'')+money(value);$('profit').textContent=missing?'Incomplete':money(value-invested);$('return').textContent=missing?'Incomplete':invested?((value-invested)/invested*100).toFixed(2)+'%':'0.00%';$('profit').className=$('return').className='value '+(value>=invested?'good':'bad');const combined=calculateConsolidatedXirr(holdings());$('totalXirr').textContent=combined===null?'—':combined.toFixed(2)+'%';$('totalXirr').className='value '+(combined===null?'':combined>=0?'good':'bad');$('xirrNote').textContent=combined===null?'Requires complete transaction histories and NAV dates':'Annualized, all funds in selected view';renderOverview();renderAssets()}
 function parseDate(v){if(v instanceof Date&&!isNaN(v))return v;let s=String(v||'').trim(),m;if((m=s.match(/^(\d{2})[\/-](\d{2})[\/-](\d{4})$/)))return checkedDate(+m[3],+m[2],+m[1]);if((m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/)))return checkedDate(+m[1],+m[2],+m[3]);return null}function checkedDate(y,m,d){let x=new Date(Date.UTC(y,m-1,d));return x.getUTCFullYear()===y&&x.getUTCMonth()===m-1&&x.getUTCDate()===d?x:null}
-  function normalizedDate(v){const d=parseDate(v);if(!d)throw Error('Invalid transaction date: '+String(v));return d.toISOString().slice(0,10)}
+  function normalizedDate(v){
+    // SheetJS cellDates:true returns an Excel calendar date as a JS Date.
+    // Read its LOCAL calendar components: converting midnight IST to UTC loses a day.
+    if(v instanceof Date){
+      if(Number.isNaN(v.getTime()))throw Error('Invalid Excel date');
+      const y=v.getFullYear(),m=v.getMonth()+1,d=v.getDate();
+      const checked=checkedDate(y,m,d);
+      if(!checked)throw Error('Invalid Excel date');
+      return checked.toISOString().slice(0,10);
+    }
+    const d=parseDate(v);
+    if(!d)throw Error('Invalid transaction date: '+String(v));
+    return d.toISOString().slice(0,10);
+  }
   function sameInstallment(a,b){const da=parseDate(a.date),db=parseDate(b.date);return !!(da&&db&&Math.abs(da-db)<=10*86400000&&Math.abs(Number(a.amount)-Number(b.amount))<=Math.max(5,Number(a.amount)*0.01))}
   function reconcileImport(oldTx,newTx){
     const estimates=(oldTx||[]).filter(t=>t.status==='Estimated'||t.type==='Estimated SIP');
@@ -392,7 +405,7 @@ $('export').onclick=()=>{let u=URL.createObjectURL(new Blob([JSON.stringify({pro
         else p.holdings.push({code:g.code,name:g.name,invested:Number(invested.toFixed(2)),units:Number(units.toFixed(6)),transactions:reconciled.transactions});
       }
       if(issues.length){importFeedback('SIP reconciliation failed','No changes were saved. Resolve the issues below and try again.',issues);return}
-      if(!confirm('Import '+groups.size+' holdings from '+validRows+' transactions? '+replaced+' estimated SIP(s) will be replaced. Export a backup first.')){
+      if(!confirm('Import '+groups.size+' holdings from '+validRows+' transactions? '+replaced+' estimated SIP(s) will be replaced.\n\nSample dates from file (verify against Excel):\n'+[...groups.values()].flatMap(g=>g.transactions.slice(0,2).map(t=>g.name+': '+t.date)).slice(0,6).join('\n')+'\n\nExport a backup first.')){
         importFeedback('Import cancelled','Validation passed, but you cancelled the import. Nothing was saved.',[],true);return;
       }
       // Keep original portfolio intact until OneDrive confirms the new snapshot.
