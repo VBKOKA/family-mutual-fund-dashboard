@@ -53,7 +53,17 @@
   // Other Investments: profile-owned records. Quotes are intentionally read-only.
   const NSE_WORKER='https://nse-etf-price-test.bhaskar-kokausa.workers.dev/test';
   let assetEditing=null;const previewQuotes=new Map();
-  function assetTypes(){const t=$('assetType').value;document.querySelectorAll('.assetFd').forEach(x=>x.hidden=t!=='FD');document.querySelectorAll('.assetPf').forEach(x=>x.hidden=t!=='PF');document.querySelectorAll('.assetShare').forEach(x=>x.hidden=t!=='Share');document.querySelector('label[for="assetCost"]').textContent=t==='Share'?'Average purchase price per unit (₹)':t==='PF'?'Total contributions (₹)':'Deposit principal (₹)'}
+  function assetTypes(){
+    const t=$('assetType').value;
+    for(const [cls,kind] of [['assetFd','FD'],['assetPf','PF'],['assetShare','Share']]){
+      document.querySelectorAll('.'+cls).forEach(group=>{
+        const show=t===kind;group.hidden=!show;
+        // Hidden controls still participate in native form validation unless disabled.
+        group.querySelectorAll('input,select,textarea').forEach(field=>field.disabled=!show);
+      });
+    }
+    document.querySelector('label[for="assetCost"]').textContent=t==='Share'?'Average purchase price per unit (₹)':t==='PF'?'Total contributions (₹)':'Deposit principal (₹)';
+  }
   $('assetType').addEventListener('change',assetTypes);
   function assetProfiles(){
     const sel=$('assetProfile');sel.replaceChildren();
