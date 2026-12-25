@@ -480,7 +480,7 @@ async function historyFor(code){
     ];
     for(let i=0;i<urls.length;i++){
       try{
-        const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12000);
+        const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),8000);
         let response;
         try{response=await fetch(urls[i],{cache:'no-store',signal:controller.signal})}
         finally{clearTimeout(timer)}
@@ -495,18 +495,32 @@ async function historyFor(code){
         }).filter(Boolean).sort((a,b)=>a.date.localeCompare(b.date));
         if(!dates.length)throw Error('No valid dated NAV');
         navHistoryCache.set(key,dates);return dates;
-      }catch(e){errors.push((i===2?'Alternative source':'MFapi attempt '+(i+1))+': '+e.message)}
+      }catch(e){errors.push((i===1?'Alternative source':'MFapi')+': '+e.message)}
     }
     throw Error('NAV history unavailable for '+key+'; '+errors.join('; '));
   }function enableAutoSip(s){if(s.autoFrom){if(!confirm('Disable automatic generation for this schedule? Existing estimates remain.'))return;delete s.autoFrom;save();renderSipSchedules();return}const from=firstDayOfMonth(istToday());if(!confirm('Enable estimated SIP generation from '+from+'? Earlier months will NOT be generated. This does not verify payment or actual allotment.'))return;s.autoFrom=from;save().then(()=>{renderSipSchedules();generateDueSips()}).catch(()=>{});renderSipSchedules()}
 async function generateDueSips(){
- if(autoBusy||!connected||saveBroken||storageMode!=='split'||hasPendingSave){$('autoSipStatus').textContent='Cannot check SIPs yet: '+(autoBusy?'another check is running':!connected?'OneDrive disconnected':saveBroken?'previous save failed':storageMode!=='split'?'profile storage not ready':'OneDrive save in progress')+'.';return;}
+ if(autoBusy||!connected||saveBroken||storageMode!=='split'||hasPendingSave){$('autoSipStatus').textContent='Cannot check SIPs yet: '+(autoBusy?'a check is already in progress; please wait for the progress message':!connected?'OneDrive disconnected':saveBroken?'previous save failed':storageMode!=='split'?'profile storage not ready':'OneDrive save in progress')+'.';return;}
  const today=istToday();const activeSchedules=sipSchedules.filter(x=>x.status==='Active'&&x.autoFrom&&x.autoFrom<=today);
  if(!activeSchedules.length){$('autoSipStatus').textContent='No active automatic SIP schedules due. '+sipSchedules.map(x=>x.scheme+' ('+x.code+'): '+x.status+', autoFrom '+(x.autoFrom||'not enabled')).join(' | ');return}
- autoBusy=true;$('generateSips').disabled=false;$('autoSipStatus').textContent='Checking NAV history and due SIPs…';
+ autoBusy=true;$('generateSips').disabled=true;$('generateSips').textContent='Checking SIPs…';$('autoSipStatus').textContent='Preparing SIP checks…';
  let added=0,skipped=0,waiting=0;const problems=[],details=[];const excluded=sipSchedules.filter(x=>!activeSchedules.includes(x)).map(x=>x.scheme+' ('+x.code+'): '+(x.status!=='Active'?'status '+x.status:!x.autoFrom?'Auto OFF':'autoFrom '+x.autoFrom+' after today'));
  try{
-  await writeQueue;
+    await writeQueue;
+    // Fetch distinct scheme histories with bounded concurrency instead of waiting
+    // for each of the 36+ schedules sequentially. Failed schemes do not stop others.
+    const codes=[...new Set(activeSchedules.map(s=>String(s.code)))];
+    let completed=0,nextCode=0;
+    const workers=Array.from({length:Math.min(6,codes.length)},async()=>{
+      while(nextCode<codes.length){
+        const code=codes[nextCode++];
+        try{await historyFor(code)}catch(e){/* Report against the schedule below. */}
+        completed++;
+        $('autoSipStatus').textContent='Retrieving NAV history: '+completed+' of '+codes.length+' schemes checked…';
+      }
+    });
+    await Promise.all(workers);
+    $('autoSipStatus').textContent='Checking due installments across '+activeSchedules.length+' SIP schedules…';
   for(const s of activeSchedules){
    const profile=profiles.find(p=>p.id===s.profileId);if(!profile){problems.push(s.scheme+' ('+s.code+'): profile not found');continue;}
    const begin=[s.start,s.autoFrom].sort().pop(),end=[today,s.end||today].sort()[0];if(begin>end){details.push(s.scheme+' ('+s.code+'): no due installments (start/autoFrom '+begin+', end '+end+')');continue;}
@@ -559,7 +573,7 @@ async function generateDueSips(){
   const msg=added+' estimated SIP(s) added; '+skipped+' already recorded; '+waiting+' awaiting NAV.'+(problems.length?' '+problems.length+' fund(s) could not be checked: '+problems.join(' | '):'')+(details.length?' Details: '+details.slice(-25).join(' | '):'')+(excluded.length?' Excluded schedules: '+excluded.join(' | '):'');
   $('autoSipStatus').textContent=msg;
  }catch(e){$('autoSipStatus').textContent='Automatic SIP check failed: '+e.message;say('Auto SIP error: '+e.message)}
- finally{autoBusy=false;$('generateSips').disabled=false}
+ finally{autoBusy=false;$('generateSips').disabled=false;$('generateSips').textContent='Check due SIPs now'}
 }
 $('generateSips').disabled=false;$('generateSips').onclick=generateDueSips;
 function potentialDuplicateMatches(h,estimate){
