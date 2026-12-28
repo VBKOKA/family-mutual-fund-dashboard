@@ -733,6 +733,100 @@ function resetSip(){editingSipId=null;$('sipForm').reset();$('sipSubmit').textCo
 function editSip(x){editingSipId=x.id;$('sipProfile').value=x.profileId;$('sipScheme').value=x.scheme;$('sipCode').value=x.code;$('sipAmount').value=x.amount;$('sipDay').value=x.day;$('sipStart').value=x.start;$('sipEnd').value=x.end||'';$('sipState').value=x.status;$('sipSubmit').textContent='Save SIP';$('sipCancel').hidden=false;$('sipPanel').scrollIntoView({behavior:'smooth',block:'start'})}
 $('sipCancel').onclick=resetSip;
 $('sipForm').addEventListener('submit',e=>{e.preventDefault();if(!connected||saveBroken){say('Connect OneDrive before saving SIP schedules.');return}const x={id:editingSipId||'sip-'+Date.now()+'-'+Math.random().toString(36).slice(2,8),profileId:$('sipProfile').value,scheme:$('sipScheme').value.trim(),code:Number($('sipCode').value),amount:Number($('sipAmount').value),day:Number($('sipDay').value),start:$('sipStart').value,end:$('sipEnd').value,status:$('sipState').value,autoFrom:editingSipId?(sipSchedules.find(y=>y.id===editingSipId)?.autoFrom||null):null};if(!validSip(x)||!profiles.some(p=>p.id===x.profileId)||x.end&&x.end<x.start){say('Check SIP fields, profile and dates.');return}if(editingSipId){const i=sipSchedules.findIndex(y=>y.id===editingSipId);if(i<0)return;x.rejectedInstallments=sipSchedules[i].rejectedInstallments||[];x.reviewLog=sipSchedules[i].reviewLog||[];sipSchedules[i]=x}else sipSchedules.push(x);save();resetSip();say('SIP schedule saved. This does not create investment transactions yet.')});
+
+    // Historical monthly mutual-fund performance. Read-only: never changes holdings or OneDrive data.
+    const monthlyPanel=document.createElement('section');monthlyPanel.className='panel';
+    monthlyPanel.innerHTML=`<h2>Month-on-month mutual fund tracker</h2>
+      <p class="hint">Historical values are reconstructed from dated purchases and published scheme NAVs. Family Overview combines profiles. This report excludes FDs, PF, shares and ETFs. Redemptions and profit booking are not supported by the existing transaction model, so total returns including booked profits are not calculated.</p>
+      <div class="assetgrid"><div><label for="monthlyFrom">From month</label><input id="monthlyFrom" type="month"></div><div><label for="monthlyTo">To month</label><input id="monthlyTo" type="month"></div></div>
+      <div class="toolbar" style="margin-top:12px"><button type="button" id="monthlyCalculate">Calculate monthly history</button><button type="button" id="monthlyCsv" class="secondary" disabled>Export CSV</button></div>
+      <p id="monthlyStatus" role="status" aria-live="polite" class="status">Choose a date range and calculate. Historical NAVs require an internet connection.</p>
+      <div class="scroll"><table><thead><tr><th>Month / NAV date</th><th>Invested amount</th><th>Portfolio value</th><th>Unrealized gain/loss</th><th>Absolute return</th><th>New investment</th><th>Change in value</th><th>Estimated market change</th><th>Monthly return (approx.)</th></tr></thead><tbody id="monthlyRows"></tbody></table></div>
+      <p class="muted">Monthly return is an approximation: market change divided by opening portfolio value plus half of new contributions. It is not a time-weighted return or XIRR. Months without complete transaction histories or NAV data are excluded. Values are calculated on demand, not saved as historical snapshots.</p>`;
+    $('performancePage').append(monthlyPanel);
+    const thisMonth=istToday().slice(0,7);
+    $('monthlyTo').value=thisMonth;
+    $('monthlyFrom').value=String(Number(thisMonth.slice(0,4))-1)+thisMonth.slice(4);
+    let monthlyExport=[];
+    const monthlyCsvQuote=x=>'"'+String(x??'').replace(/"/g,'""')+'"';
+    $('monthlyCsv').addEventListener('click',()=>{
+      if(!monthlyExport.length)return;
+      const csv='\uFEFF'+monthlyExport.map(r=>r.map(monthlyCsvQuote).join(',')).join('\r\n');
+      const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+      const a=document.createElement('a');a.href=url;a.download='monthly-mutual-fund-performance.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    });
+    $('monthlyCalculate').addEventListener('click',async()=>{
+      const start=$('monthlyFrom').value,end=$('monthlyTo').value,status=$('monthlyStatus'),button=$('monthlyCalculate');
+      monthlyExport=[];$('monthlyCsv').disabled=true;$('monthlyRows').replaceChildren();
+      if(!/^\d{4}-\d{2}$/.test(start)||!/^\d{4}-\d{2}$/.test(end)||start>end||end>istToday().slice(0,7)){
+        status.textContent='Choose a valid month range ending no later than the current month.';return;
+      }
+      const count=(Number(end.slice(0,4))-Number(start.slice(0,4)))*12+Number(end.slice(5))-Number(start.slice(5))+1;
+      if(count>60){status.textContent='Please select at most 60 months at a time.';return;}
+      const selectedHoldings=holdings();
+      if(!selectedHoldings.length){status.textContent='No mutual fund holdings in this profile.';return;}
+      button.disabled=true;status.textContent='Loading historical NAVs…';
+      try{
+        const prepared=[];const errors=[];
+        for(const h of selectedHoldings){
+          if(!Array.isArray(h.transactions)||!h.transactions.length){errors.push(h.name+': missing dated transactions');continue;}
+          const tx=h.transactions.map(t=>({date:parseDate(t.date),amount:Number(t.amount),units:Number(t.units),type:String(t.type||'')}));
+          if(tx.some(t=>!t.date||!(t.amount>0)||!(t.units>0)||/redemption|switch out|withdraw|sell/i.test(t.type))){errors.push(h.name+': unsupported or invalid transactions');continue;}
+          const totalAmount=tx.reduce((a,t)=>a+t.amount,0),totalUnits=tx.reduce((a,t)=>a+t.units,0);
+          if(Math.abs(totalAmount-Number(h.invested))>Math.max(.02,totalAmount*.000001)||Math.abs(totalUnits-Number(h.units))>Math.max(.0001,totalUnits*.000001)){
+            errors.push(h.name+': transactions do not match holdings');continue;
+          }
+          try{
+            const response=await fetch(API+encodeURIComponent(String(h.code)),{cache:'no-store'});
+            if(!response.ok)throw Error('HTTP '+response.status);
+            const data=await response.json();if(!Array.isArray(data.data))throw Error('Invalid NAV history');
+            const navs=data.data.map(x=>({date:parseDate(x.date),nav:Number(x.nav)})).filter(x=>x.date&&x.nav>0).sort((a,b)=>a.date-b.date);
+            if(!navs.length)throw Error('No NAV history');
+            prepared.push({h,tx,navs});
+          }catch(e){errors.push(h.name+': '+e.message);}
+          status.textContent='Loaded '+(prepared.length+errors.length)+' of '+selectedHoldings.length+' schemes…';
+        }
+        if(errors.length){status.textContent='Cannot produce a complete portfolio report. '+errors.slice(0,5).join(' | ')+(errors.length>5?' | '+(errors.length-5)+' more':'')+'. No partial totals shown.';return;}
+        const headers=['Month','Valuation date','Invested amount','Portfolio value','Unrealized gain/loss','Absolute return %','New investment','Change in value','Estimated market change','Approx. monthly return %'];
+        monthlyExport=[headers];let previous=null;
+        for(let i=0;i<count;i++){
+          const y=Number(start.slice(0,4)),m=Number(start.slice(5));
+          const monthDate=new Date(Date.UTC(y,m-1+i,1));
+          const ym=monthDate.toISOString().slice(0,7);
+          const monthEnd=new Date(Date.UTC(monthDate.getUTCFullYear(),monthDate.getUTCMonth()+1,0));
+          const cutoff=new Date(Math.min(monthEnd.getTime(),parseDate(istToday()).getTime()));
+          let invested=0,value=0,valuationDate=null,complete=true;
+          for(const x of prepared){
+            const purchases=x.tx.filter(t=>t.date<=cutoff);
+            if(!purchases.length)continue;
+            const first=purchases.reduce((d,t)=>t.date<d?t.date:d,purchases[0].date);
+            const available=x.navs.filter(n=>n.date<=cutoff&&n.date>=first);
+            if(!available.length){complete=false;break;}
+            const last=available[available.length-1];
+            if((cutoff-last.date)/86400000>10){complete=false;break;}
+            invested+=purchases.reduce((a,t)=>a+t.amount,0);
+            value+=purchases.reduce((a,t)=>a+t.units,0)*last.nav;
+            if(!valuationDate||last.date>valuationDate)valuationDate=last.date;
+          }
+          if(!complete){previous=null;continue;}
+          const added=previous?invested-previous.invested:null;
+          const delta=previous?value-previous.value:null;
+          const market=previous?delta-added:null;
+          const denominator=previous?previous.value+added/2:0;
+          const monthlyRate=denominator>0?market/denominator*100:null;
+          const ret=invested>0?(value-invested)/invested*100:null;
+          const row=[ym,valuationDate?isoUTC(valuationDate):'',invested,value,value-invested,ret,added,delta,market,monthlyRate];
+          monthlyExport.push(row.map(v=>typeof v==='number'?Number(v.toFixed(4)):v??''));
+          const tr=document.createElement('tr');
+          [ym+(valuationDate?' · '+isoUTC(valuationDate):''),money(invested),money(value),money(value-invested),ret===null?'—':ret.toFixed(2)+'%',added===null?'—':money(added),delta===null?'—':money(delta),market===null?'—':money(market),monthlyRate===null?'—':monthlyRate.toFixed(2)+'%'].forEach(v=>td(tr,v));
+          $('monthlyRows').append(tr);
+          previous={invested,value};
+        }
+        $('monthlyCsv').disabled=monthlyExport.length<=1;
+        status.textContent=(monthlyExport.length-1)+' monthly rows calculated for '+prepared.length+' fund(s). '+(monthlyExport.length-1<count?'Some months were skipped because dated NAVs were unavailable.':'');
+      }catch(e){status.textContent='Monthly calculation failed: '+e.message;}
+      finally{button.disabled=false;}
+    });
   lock(true);syncState('Not connected','Checking saved sign-in session…');
   window.addEventListener('offline',()=>syncState('Offline','Internet connection unavailable. Changes cannot be saved.','warn'));
   window.addEventListener('online',()=>{if(connected)syncState('Connected','Internet restored; reload to check latest data.','good');else syncState('Not connected','Select Connect OneDrive if needed.','warn')});
