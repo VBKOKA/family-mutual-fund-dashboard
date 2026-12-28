@@ -777,9 +777,26 @@ $('sipForm').addEventListener('submit',e=>{e.preventDefault();if(!connected||sav
             errors.push(h.name+': transactions do not match holdings');continue;
           }
           try{
-            const response=await fetch(API+encodeURIComponent(String(h.code)),{cache:'no-store'});
-            if(!response.ok)throw Error('HTTP '+response.status);
-            const data=await response.json();if(!Array.isArray(data.data))throw Error('Invalid NAV history');
+            const firstMonth=new Date(Date.UTC(Number(start.slice(0,4)),Number(start.slice(5))-2,1)).toISOString().slice(0,10), lastMonth=end+'-31';
+            const endpoint=API+encodeURIComponent(String(h.code))+'?startDate='+firstMonth+'&endDate='+lastMonth;
+            let data=null, lastError='';
+            for(let attempt=0;attempt<3;attempt++){
+              try{
+                const controller=new AbortController();
+                const timeout=setTimeout(()=>controller.abort(),20000);
+                let response;
+                try{response=await fetch(endpoint,{cache:'default',signal:controller.signal});}
+                finally{clearTimeout(timeout);}
+                if(!response.ok)throw Error('HTTP '+response.status);
+                data=await response.json();
+                if(!Array.isArray(data.data))throw Error('Invalid NAV history response');
+                break;
+              }catch(err){
+                lastError=err.name==='AbortError'?'Request timed out':err.message;
+                if(attempt<2)await new Promise(resolve=>setTimeout(resolve,900*(attempt+1)));
+              }
+            }
+            if(!data)throw Error(lastError+' (check network/CORS or API availability)');
             const navs=data.data.map(x=>({date:parseDate(x.date),nav:Number(x.nav)})).filter(x=>x.date&&x.nav>0).sort((a,b)=>a.date-b.date);
             if(!navs.length)throw Error('No NAV history');
             prepared.push({h,tx,navs});
