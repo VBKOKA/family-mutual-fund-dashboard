@@ -783,7 +783,7 @@ $('sipForm').addEventListener('submit',e=>{e.preventDefault();if(!connected||sav
   <p class="muted">Historical mutual funds use purchase transactions and published NAVs; fixed deposits use estimated compounding. Historical PF and share/ETF valuations are unavailable. No automatic correction is made. Monthly return is an approximation, not XIRR. Redemptions and booked profits require additional transaction support.</p>`;
   auditPage.append(auditPanel);
   const auditTypes=new Set(['MF','FD','RD','PF','Share']);
-  const auditTypeLabels={MF:'Mutual Funds',FD:'Fixed Deposits',PF:'Provident Funds',Share:'Shares / ETFs'};
+  const auditTypeLabels={MF:'Mutual Funds',FD:'Fixed Deposits',RD:'Recurring Deposits',PF:'Provident Funds',Share:'Shares / ETFs'};
   let auditProfiles=new Set(),auditKnown=new Set(),auditMonths=[],auditRows=[],auditCsvRows=[],auditDetailExport=[];
   const auditNow=istToday().slice(0,7);$('auditTo').value=auditNow;$('auditFrom').value=(Number(auditNow.slice(0,4))-1)+auditNow.slice(4);
   function auditLabel(text,checked,callback){const label=document.createElement('label');label.style.cssText='display:flex;align-items:center;gap:9px;font-size:14px;font-weight:500';const cb=document.createElement('input');cb.type='checkbox';cb.checked=checked;cb.style.width='auto';cb.addEventListener('change',()=>callback(cb.checked));label.append(cb,document.createTextNode(text));return label;}
@@ -800,7 +800,7 @@ $('sipForm').addEventListener('submit',e=>{e.preventDefault();if(!connected||sav
   function auditInvalidate(){auditMonths=[];auditRows=[];auditCsvRows=[];$('auditMonthly').replaceChildren();$('auditCsv').disabled=true;$('auditDetails').hidden=true;$('auditStatus').textContent='Selection changed. Calculate again to refresh the report.';auditProfileList();}
   $('auditAll').onclick=()=>{auditProfiles=new Set(profiles.map(p=>p.id));auditInvalidate();};
   $('auditClear').onclick=()=>{auditProfiles.clear();auditInvalidate();};
-  function auditCurrent(){const total={MF:0,FD:0,PF:0,Share:0};let missing=0;
+  function auditCurrent(){const total={MF:0,FD:0,RD:0,PF:0,Share:0};let missing=0;
     for(const p of profiles.filter(p=>auditProfiles.has(p.id))){
       if(auditTypes.has('MF'))for(const h of p.holdings||[]){if(Number(h.nav)>0)total.MF+=Number(h.nav)*Number(h.units);else missing++;}
       for(const a of p.otherAssets||[]){if(!auditTypes.has(a.type))continue;if(a.type==='Share'&&!(Number(a.price)>0)){missing++;continue;}const v=assetValue(a);if(Number.isFinite(v))total[a.type]+=v;}
